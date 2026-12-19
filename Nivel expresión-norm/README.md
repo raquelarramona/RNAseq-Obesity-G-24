@@ -1,6 +1,7 @@
 # Creación de matriz de conteo a partir de archivos quant.sf obtenidos con Salmon. 
 ```
 ## contenido carpeta
+
 ```
 Novel expression-norm/
 ├── Conteo Tximport                      # Contiene el CSV con el conteo de genes (unificando sus transcritos) en cada individuo
