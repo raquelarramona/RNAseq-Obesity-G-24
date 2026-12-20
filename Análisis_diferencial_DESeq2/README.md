@@ -36,7 +36,6 @@ Para identificar los genes diferencialmente expresados se consideran los valores
 
 ## Paquetes utilizados
 Para ejecutar el análisis se emplean los siguientes paquetes de R:
-- `tximport`
 - `DESeq2`
 - `readr`
 - `ggplot2`
@@ -44,4 +43,3 @@ Para ejecutar el análisis se emplean los siguientes paquetes de R:
 - `RColorBrewer`
 - `EnhancedVolcano`
 - `ggrepel`
-- `reshape2`
