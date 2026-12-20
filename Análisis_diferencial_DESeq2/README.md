@@ -1,5 +1,5 @@
 
-# Análisis de expresión diferencial mediante edgeR
+# Análisis de expresión diferencial mediante DESeq2
 
 ## Descripción
 Esta carpeta contiene los archivos correspondientes al análisis de expresión diferencial realizado mediante **DESeq2** en el marco del proyecto de análisis de datos RNA-seq relacionados con la obesidad (G24).
