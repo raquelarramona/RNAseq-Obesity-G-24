@@ -111,11 +111,10 @@ El repositorio se organiza siguiendo las distintas etapas del flujo de análisis
 ├── Expresión_diferencial_DESeq2/
 │   └── DESeq2/
 │ 
-│ 
-├── 04_Analisis_enriquecimiento/
+├── Analisis_enriquecimiento/
 │   └── Análisis de enriquecimiento funcional y rutas metabólicas
 │
-├── 05_Poster/
+├── Poster/
 │   └── Poster/
 │
 └── README.md
