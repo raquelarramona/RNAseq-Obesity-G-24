@@ -96,21 +96,26 @@ Finalmente, se sintetizan los resultados en un póster científico siguiendo la 
 ## Estructura del repositorio
 El repositorio se organiza siguiendo las distintas etapas del flujo de análisis:
 ```text
-├── 01_QC_Mapeo/
+├── QC_Mapeo/
 │   └── Control de calidad y alineamiento de lecturas RNA-seq
 │
-├── 02_Nivel_expresión-norm/
+├── Nivel_expresión-norm/
 │   └── Cuantificación de expresión génica y normalización
 │
-├── 03_Expresión_diferencial/
-│   ├── DESeq2/
-│   └── edgeR/
+├── Normalizacion/
+│   └── Normalización y estadísticas derivadas.
 │
+├── Expresión_diferencial/
+│   └── edgeR/
+│  
+├── Expresión_diferencial_DESeq2/
+│   └── DESeq2/
+│ 
+│ 
 ├── 04_Analisis_enriquecimiento/
 │   └── Análisis de enriquecimiento funcional y rutas metabólicas
 │
 ├── 05_Poster/
-│   ├── Figuras/
 │   └── Poster/
 │
 └── README.md
