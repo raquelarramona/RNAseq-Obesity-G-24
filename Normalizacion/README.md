@@ -137,5 +137,3 @@ variabilidad <- variabilidad[order(-variabilidad$CV_porcentaje), ]
 print(head(variabilidad, 12))
 write.csv(variabilidad, "ranking_variabilidad_genes.csv", row.names = FALSE)
 ```
-write.csv(variabilidad, "ranking_variabilidad_genes.csv", row.names = FALSE)
-```
