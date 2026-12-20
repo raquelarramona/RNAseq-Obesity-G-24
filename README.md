@@ -65,7 +65,7 @@ Se realiza el análisis de expresión diferencial para identificar los genes que
 Para ello se utilizan dos herramientas ampliamente empleadas en el análisis de datos RNA-seq:
 - **DESeq2:** permite identificar genes diferencialmente expresados mediante modelos estadísticos basados en distribuciones de recuentos.
 - **edgeR:** realiza el análisis diferencial utilizando modelos basados en la distribución binomial negativa.
-Se comparan los resultados obtenidos con ambas herramientas para evaluar la consistencia de los genes identificados.
+Se comparan los resultados obtenidos con ambas herramientas para evaluar la consistencia de los genes identificados observandose que el calculo del FDR es diferente en algunos genes por las estrategias previas de filtrado de cada herramientas.
 
 **Interpretación de los resultados:**
 - Log2FoldChange positivo: mayor expresión en Obeso2 (upregulación).
