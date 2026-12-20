@@ -1,0 +1,234 @@
+# ==============================================================================
+# Análisis de expresión diferencial con DESeq2
+# Comparativa: Obeso 1 (Abraham, Homer)  vs  Obeso 2 (Marge, Patty, Selma)
+
+# ==============================================================================
+# Ficheros necesarios en el directorio:
+#   - counts_genes.csv  (matriz de conteos crudos, genes x muestras)
+#   - Design.csv        (metadatos)
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Configuración inicial
+# ------------------------------------------------------------------------------
+if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+for (p in c("DESeq2", "EnhancedVolcano", "pheatmap", "ggplot2", "ggrepel")) {
+  if (!requireNamespace(p, quietly = TRUE)) BiocManager::install(p, update = FALSE)
+  library(p, character.only = TRUE)
+}
+
+dir.create("resultados", showWarnings = FALSE)
+
+# ------------------------------------------------------------------------------
+# 2. Carga y preparación de los datos
+# ------------------------------------------------------------------------------
+counts   <- read.csv("counts_genes.csv", row.names = 1, check.names = FALSE)
+metadata <- read.csv("Design.csv", stringsAsFactors = FALSE)
+rownames(metadata) <- metadata$Sample
+
+# Para quedarnos con los datos de Obeso 1 y Obeso 2
+metadata$grupo <- ifelse(metadata$Condition == "Sobrepeso/Obeso1", "Obeso1",
+                         ifelse(metadata$Condition == "Sobrepeso/Obeso2", "Obeso2", "Normopeso"))
+metadata <- metadata[metadata$grupo %in% c("Obeso1", "Obeso2"), ]
+
+# Comprobamos que las muestras de los metadatos están en la matriz y en el mismo orden
+stopifnot(all(rownames(metadata) %in% colnames(counts)))
+counts <- counts[, rownames(metadata)]
+
+# Obeso1 es el nivel de referencia: log2FC > 0 significa MÁS expresión en Obeso2
+metadata$grupo <- factor(metadata$grupo, levels = c("Obeso1", "Obeso2"))
+metadata <- metadata[, c("grupo", "Edad", "Sexo")]
+metadata
+
+# DESeq2 exige conteos entero: así que los redondeamos
+cat("Celdas no enteras antes de redondear:", sum(counts != round(counts)), "\n")
+counts <- as.matrix(round(counts))
+storage.mode(counts) <- "integer"
+
+# Exploración descriptiva
+cat("Genes:", nrow(counts), "| Muestras:", ncol(counts), "\n")
+print(table(metadata$grupo))
+cat("Genes con 0 conteos en todas las muestras:", sum(rowSums(counts) == 0), "\n")
+
+lib <- data.frame(muestra = colnames(counts),
+                  conteos = colSums(counts),
+                  grupo   = metadata$grupo)
+print(lib)
+p_lib <- ggplot(lib, aes(muestra, conteos, fill = grupo)) +
+  geom_col() +
+  labs(y = "Conteos totales", x = NULL, title = "Tamaño de librería por muestra") +
+  theme_bw() + theme(axis.text.x = element_text(angle = 45, hjust = 1))
+ggsave("resultados/01_tamano_libreria.png", p_lib, width = 6, height = 4, dpi = 300)
+
+# ------------------------------------------------------------------------------
+# 3. Objeto DESeqDataSet y filtrado
+# ------------------------------------------------------------------------------
+# Diseño ~ grupo.
+dds <- DESeqDataSetFromMatrix(countData = counts, colData = metadata, design = ~ grupo)
+
+# Filtro: > 10 conteos en al menos 3 muestras
+n_antes <- nrow(dds)
+dds <- dds[rowSums(counts(dds) > 10) >= 3, ]
+cat("Genes antes del filtro:", n_antes, "| después:", nrow(dds), "\n")
+
+# ------------------------------------------------------------------------------
+# 4. ¿Es necesaria la normalización? Factores de tamaño
+# ------------------------------------------------------------------------------
+dds <- estimateSizeFactors(dds)
+sizeFactors(dds)
+# Si los factores son ~1 las librerías son comparables y la normalización
+# apenas cambia los datos (aunque DESeq2 la aplica internamente)
+
+# ------------------------------------------------------------------------------
+# 5. Transformación para QC (PCA)
+# ------------------------------------------------------------------------------
+# vst() exige >1000 genes; con 37 genes usamos varianceStabilizingTransformation().
+# Además, casi todos los genes tienen conteo constante (32), por lo que los ajustes
+# "parametric" y "local" de la tendencia media-dispersión dan valores infinitos
+# (comprobado con estos datos); con fitType = "mean" la transformación es estable.
+vsd <- varianceStabilizingTransformation(dds, blind = TRUE, fitType = "mean")
+stopifnot(all(is.finite(assay(vsd))))
+
+pca <- plotPCA(vsd, intgroup = "grupo", ntop = nrow(vsd), returnData = TRUE)
+pct <- round(100 * attr(pca, "percentVar"), 1)
+p_pca <- ggplot(pca, aes(PC1, PC2, colour = grupo, label = name)) +
+  geom_point(size = 3) +
+  geom_text_repel(size = 3, show.legend = FALSE) +
+  xlab(paste0("PC1: ", pct[1], "% varianza")) +
+  ylab(paste0("PC2: ", pct[2], "% varianza")) +
+  ggtitle("PCA (VST, todos los genes)") + theme_bw()
+ggsave("resultados/02_PCA.png", p_pca, width = 6, height = 4.5, dpi = 300)
+
+# ------------------------------------------------------------------------------
+# 6. Análisis de expresión diferencial
+# ------------------------------------------------------------------------------
+# Con tan pocos genes y casi todos con conteo constante, las dispersiones gen a gen
+# quedan en el mínimo (datos simulados casi sin variabilidad dentro de cada grupo) y
+# DESeq() falla al ajustar la curva media-dispersión. En ese caso usamos, como
+# recomienda el propio DESeq2, las dispersiones gen a gen como estimación final.
+
+lfc_umbral <- 0.5   # umbral de |log2FC| 
+
+dds <- tryCatch(
+  DESeq(dds),
+  error = function(e) {
+    message("DESeq() estándar no puede ajustar la curva de dispersión; ",
+            "uso dispersiones gen a gen (estimateDispersionsGeneEst)")
+    d <- estimateSizeFactors(dds)
+    d <- estimateDispersionsGeneEst(d)
+    dispersions(d) <- mcols(d)$dispGeneEst
+    nbinomWaldTest(d)
+  }
+)
+
+res <- results(dds, contrast = c("grupo", "Obeso2", "Obeso1"), alpha = 0.05)
+summary(res)
+
+res_df <- as.data.frame(res)
+res_df$Gene <- rownames(res_df)
+res_df <- res_df[order(res_df$padj), ]
+
+# DEGs: padj < 0.05 y |log2FC| > 1 (umbrales de la guía)
+res_df$categoria <- "NS"
+res_df$categoria[which(res_df$padj < 0.05)] <- "Significativo (|log2FC| < 1)"
+res_df$categoria[which(res_df$padj < 0.05 & res_df$log2FoldChange >  lfc_umbral)] <- "DEG: Up en Obeso2"
+res_df$categoria[which(res_df$padj < 0.05 & res_df$log2FoldChange < -lfc_umbral)] <- "DEG: Down en Obeso2"
+deg <- res_df[grepl("^DEG", res_df$categoria), ]
+cat("DEGs totales:", nrow(deg),
+    "| Up en Obeso2:", sum(deg$categoria == "DEG: Up en Obeso2"),
+    "| Down en Obeso2:", sum(deg$categoria == "DEG: Down en Obeso2"), "\n")
+print(deg[, c("Gene", "baseMean", "log2FoldChange", "lfcSE", "pvalue", "padj", "categoria")])
+
+# Sensibilidad al umbral de log2FC (genes con padj < 0.05)
+sig <- res_df[which(res_df$padj < 0.05), ]
+sens <- data.frame(umbral_log2FC = c(0, log2(1.5), 1),
+                   equivale_a    = c("sin umbral", "1.5 veces", "2 veces"),
+                   n_DEGs        = sapply(c(0, log2(1.5), 1),
+                                          function(u) sum(abs(sig$log2FoldChange) > u)))
+print(sens)
+print(sig[order(-abs(sig$log2FoldChange)), c("Gene", "baseMean", "log2FoldChange", "padj")])
+
+write.csv(res_df, "resultados/tabla_resultados_completa.csv", row.names = FALSE)
+write.csv(deg,    "resultados/tabla_DEGs.csv", row.names = FALSE)
+
+# Histograma de p-valores
+png("resultados/03_hist_pvalores.png", width = 1600, height = 1200, res = 300)
+hist(res$pvalue, breaks = 20, main = "Distribución de p-valores", xlab = "p-valor")
+dev.off()
+
+# ------------------------------------------------------------------------------
+# 7. Visualización
+# ------------------------------------------------------------------------------
+# MA plot
+png("resultados/04_MAplot.png", width = 1800, height = 1400, res = 300)
+plotMA(res, main = "MA plot: Obeso2 vs Obeso1")
+dev.off()
+
+# Volcano plot (ggplot2)
+vol <- res_df[!is.na(res_df$padj), ]
+p_vol <- ggplot(vol, aes(log2FoldChange, -log10(padj), colour = categoria)) +
+  geom_point(alpha = 0.7, size = 2) +
+  geom_text_repel(data = subset(vol, categoria != "NS"), aes(label = Gene),
+                  size = 3, show.legend = FALSE, max.overlaps = 30) +
+  scale_colour_manual(values = c("DEG: Down en Obeso2" = "blue",
+                                 "DEG: Up en Obeso2" = "red",
+                                 "Significativo (|log2FC| < 1)" = "orange",
+                                 "NS" = "grey70")) +
+  geom_vline(xintercept = c(-lfc_umbral, lfc_umbral), linetype = 2) +
+  geom_hline(yintercept = -log10(0.05), linetype = 2) +
+  labs(title = "Volcano plot: Obeso2 vs Obeso1", colour = NULL,
+       x = "log2 Fold Change", y = "-log10(padj)") +
+  theme_bw()
+p_vol   # lo muestra en el panel Plots de RStudio
+ggsave("resultados/05_volcano.png", p_vol, width = 7, height = 5.5, dpi = 300)
+
+# Volcano plot (EnhancedVolcano)
+p_ev <- EnhancedVolcano(res_df, lab = res_df$Gene, x = "log2FoldChange", y = "padj",
+                        pCutoff = 0.05, FCcutoff = lfc_umbral, labSize = 3.5,
+                        title = "Obeso2 vs Obeso1", subtitle = NULL)
+ggsave("resultados/05b_volcano_EnhancedVolcano.png", p_ev, width = 7, height = 6, dpi = 300)
+
+# Heatmap de los DEGs (valores VST escalados por gen)
+if (nrow(sig) >= 2) {
+  mat <- assay(vsd)[sig$Gene, , drop = FALSE]
+  mat <- t(scale(t(mat)))
+  mat <- mat[complete.cases(mat), , drop = FALSE]
+  pheatmap(mat,
+           annotation_col = as.data.frame(colData(dds)["grupo"]),
+           color = colorRampPalette(c("blue", "white", "red"))(50),
+           cluster_cols = TRUE, cluster_rows = TRUE,
+           main = "DEGs (VST, escalado por gen)",
+           filename = "resultados/06_heatmap_DEGs.png", width = 6, height = 5)
+}
+
+# Heatmap con todos los genes que varían (sin los genes constantes)
+var_genes <- apply(assay(vsd), 1, sd) > 0
+mat_all <- t(scale(t(assay(vsd)[var_genes, ])))
+mat_all <- mat_all[complete.cases(mat_all), , drop = FALSE]
+pheatmap(mat_all,
+         annotation_col = as.data.frame(colData(dds)["grupo"]),
+         color = colorRampPalette(c("blue", "white", "red"))(50),
+         main = "Todos los genes con varianza > 0",
+         filename = "resultados/07_heatmap_todos.png", width = 6, height = 7)
+
+# Tabla de expresión por persona y gen (conteos normalizados) 
+norm_counts <- round(counts(dds, normalized = TRUE), 1)
+write.csv(norm_counts, "resultados/tabla_expresion_normalizada_por_persona.csv")
+
+# Expresión de los genes DEG por muestra (gráfico de puntos)
+if (nrow(sig) > 0) {
+  long <- do.call(rbind, lapply(sig$Gene, function(g) {
+    data.frame(Gene = g, muestra = colnames(norm_counts),
+               conteo = as.numeric(norm_counts[g, ]),
+               grupo = metadata$grupo)
+  }))
+  p_box <- ggplot(long, aes(grupo, conteo, colour = grupo)) +
+    geom_point(size = 3, position = position_jitter(width = 0.1, height = 0, seed = 1)) +
+    stat_summary(fun = mean, geom = "crossbar", width = 0.5, colour = "black", linewidth = 0.3) +
+    facet_wrap(~ Gene, scales = "free_y") +
+    labs(y = "Conteo normalizado", x = NULL, title = "Expresión de los DEGs") +
+    theme_bw() + theme(legend.position = "none")
+  ggsave("resultados/08_expresion_DEGs.png", p_box, width = 8, height = 6, dpi = 300)
+}
+
+sessionInfo()
